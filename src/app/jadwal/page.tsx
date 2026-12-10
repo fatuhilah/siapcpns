@@ -67,6 +67,17 @@ const NAMA_BULAN = [
 
 const HARI_HEADER = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 function toDateStr(d: Date) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -134,18 +145,47 @@ export default function JadwalPage() {
 
   const handleEnableNotif = async () => {
     playAlarmChime();
+
     if (typeof window === "undefined" || !("Notification" in window)) {
       alert(
-        "Browser belum mendukung Web Notification. Gunakan tombol GCal / Alarm HP di daftar agenda.",
+        "Perangkat tidak mendukung Web Notification. Jika pakai iPhone, klik Share → Add to Home Screen dulu.",
       );
       return;
     }
+
     const perm = await Notification.requestPermission();
     setNotifPerm(perm);
-    if (perm === "granted") {
-      new Notification("Alarm CPNS-Center Aktif!", {
-        body: "Suara notif.mp3 akan berbunyi otomatis saat jam belajar tiba.",
+
+    if (perm !== "granted") return;
+
+    try {
+      if ("serviceWorker" in navigator && "PushManager" in window) {
+        const reg = await navigator.serviceWorker.register("/sw.js");
+        await navigator.serviceWorker.ready;
+
+        const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+        if (vapidKey) {
+          let sub = await reg.pushManager.getSubscription();
+          if (!sub) {
+            sub = await reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlBase64ToUint8Array(vapidKey),
+            });
+          }
+
+          await fetch("/api/push/subscribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(sub.toJSON()),
+          });
+        }
+      }
+
+      new Notification("Push Notification HP Aktif!", {
+        body: "Pengingat jadwal belajar akan tetap masuk meskipun browser ditutup.",
       });
+    } catch (err) {
+      console.error("Gagal mendaftarkan push notification:", err);
     }
   };
 

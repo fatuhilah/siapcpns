@@ -2,11 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import {
-  downloadIcsWithAlarm,
-  getGoogleCalendarUrl,
-  playAlarmChime,
-} from "@/lib/calendar-alarm";
+import { getGoogleCalendarUrl, playAlarmChime } from "@/lib/calendar-alarm";
 import { ScheduleEvent } from "@/types/cpns";
 import {
   Bell,
@@ -16,7 +12,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Circle,
-  Download,
   ExternalLink,
   Plus,
   Trash2,
@@ -644,15 +639,7 @@ export default function JadwalPage() {
                         <ExternalLink className="w-3 h-3" />
                         <span>GCal</span>
                       </a>
-                      <button
-                        type="button"
-                        onClick={() => downloadIcsWithAlarm(ev)}
-                        className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white/70 dark:bg-black/25 hover:bg-white inline-flex items-center gap-1 transition-colors cursor-pointer"
-                        title="Pasang alarm kalender HP (.ics)"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>Alarm HP</span>
-                      </button>
+
                       <button
                         type="button"
                         onClick={() => deleteEvent(ev.id)}

@@ -260,15 +260,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
             {/* Kanan: Quick Icons + ThemeToggle + Profil */}
             <div className="flex items-center gap-2 sm:gap-3">
-              <Link
-                href="/jadwal"
-                className="relative p-2 rounded-xl bg-[#F4F5FC] dark:bg-[#1C2136] text-slate-600 dark:text-slate-300 hover:text-[#6C5DD3] transition-colors"
-                title="Cek Alarm & Jadwal"
-              >
-                <Bell className="w-4 h-4" />
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#141829]" />
-              </Link>
-
               <ThemeToggle />
 
               {isAdmin && (

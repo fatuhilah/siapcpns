@@ -133,7 +133,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <div>
                 <h1 className="font-extrabold text-base tracking-tight leading-none">
-                  CPNS-Center
+                  Siap Tes CPNS
                 </h1>
                 <p className="text-[11px] text-indigo-100/80 mt-1">
                   Study Dashboard 2026

@@ -2,24 +2,28 @@ import { NextResponse } from "next/server";
 import * as webpush from "web-push";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-function getCurrentWIBDateTime() {
-  // Ubah ke 'Asia/Makassar' jika mayoritas user berada di WITA
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(now);
+function getDateTimeInZone(now: Date, timeZone: string) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(now);
 
-  const get = (type: string) => parts.find((p) => p.type === type)?.value || "";
-  return {
-    dateStr: `${get("year")}-${get("month")}-${get("day")}`,
-    timeStr: `${get("hour")}:${get("minute")}`,
-  };
+    const get = (type: string) =>
+      parts.find((p) => p.type === type)?.value || "";
+    return {
+      dateStr: `${get("year")}-${get("month")}-${get("day")}`,
+      timeStr: `${get("hour")}:${get("minute")}`,
+    };
+  } catch {
+    // Fallback ke WIB jika string timezone tidak dikenali
+    return getDateTimeInZone(now, "Asia/Jakarta");
+  }
 }
 
 export async function GET(req: Request) {
@@ -48,22 +52,31 @@ export async function GET(req: Request) {
   );
 
   const supabaseAdmin = createAdminClient();
-  const { dateStr, timeStr } = getCurrentWIBDateTime();
+  const now = new Date();
 
-  // Cari seluruh agenda hari ini yang belum selesai
+  // Ambil jadwal yang belum selesai di rentang tanggal hari ini (WIB s/d WIT)
+  const wib = getDateTimeInZone(now, "Asia/Jakarta");
+  const wit = getDateTimeInZone(now, "Asia/Jayapura");
+  const candidateDates = Array.from(new Set([wib.dateStr, wit.dateStr]));
+
   const { data: events, error } = await supabaseAdmin
     .from("schedule_events")
-    .select("id, user_id, judul, jam, kategori")
-    .eq("tanggal", dateStr)
+    .select("id, user_id, judul, tanggal, jam, kategori, timezone")
+    .in("tanggal", candidateDates)
     .eq("selesai", false);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const dueEvents = (events || []).filter(
-    (ev) => ev.jam.slice(0, 5) === timeStr,
-  );
+  const dueEvents = (events || []).filter((ev) => {
+    const tz = ev.timezone || "Asia/Jakarta";
+    const localNow = getDateTimeInZone(now, tz);
+    return (
+      ev.tanggal === localNow.dateStr && ev.jam.slice(0, 5) === localNow.timeStr
+    );
+  });
+
   let sentCount = 0;
 
   for (const ev of dueEvents) {
@@ -81,13 +94,12 @@ export async function GET(req: Request) {
           },
           JSON.stringify({
             title: `⏰ Waktunya: ${ev.judul}`,
-            body: `Agenda ${ev.kategori.toUpperCase()} pukul ${timeStr} dimulai sekarang!`,
+            body: `Agenda ${ev.kategori.toUpperCase()} pukul ${ev.jam.slice(0, 5)} dimulai sekarang!`,
             url: "/jadwal",
           }),
         );
         sentCount++;
       } catch (err: unknown) {
-        // Hapus subscription jika browser sudah mencabut izin (410 Gone)
         const statusCode = (err as { statusCode?: number })?.statusCode;
         if (statusCode === 410 || statusCode === 404) {
           await supabaseAdmin
@@ -100,7 +112,7 @@ export async function GET(req: Request) {
   }
 
   return NextResponse.json({
-    checked: `${dateStr} ${timeStr}`,
+    checkedWIB: `${wib.dateStr} ${wib.timeStr}`,
     due: dueEvents.length,
     sent: sentCount,
   });

@@ -194,6 +194,9 @@ export default function JadwalPage() {
     if (!userId || !form.judul.trim() || !form.tanggal) return;
     setSaving(true);
 
+    const userTz =
+      Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Jakarta";
+
     const { data } = await supabase
       .from("schedule_events")
       .insert({
@@ -202,6 +205,7 @@ export default function JadwalPage() {
         tanggal: form.tanggal,
         jam: form.jam,
         kategori: form.kategori,
+        timezone: userTz, // Otomatis terisi Asia/Jakarta, Asia/Makassar, Asia/Jayapura, dst.
         selesai: false,
       })
       .select("id, judul, tanggal, jam, kategori, selesai")

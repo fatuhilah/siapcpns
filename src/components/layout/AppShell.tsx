@@ -20,6 +20,7 @@ import {
   Bell,
   Sparkles,
 } from "lucide-react";
+import InstallPwaButton from "@/components/InstallPwaButton";
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -259,6 +260,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="flex items-center gap-2 sm:gap-3">
+              <InstallPwaButton />
               <ThemeToggle />
 
               {isAdmin && (

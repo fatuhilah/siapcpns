@@ -7,6 +7,8 @@ export async function middleware(request: NextRequest) {
   // 1. Bebaskan endpoint cron alarm, service worker, audio, & manifest PWA
   if (
     pathname.startsWith("/api/push/cron") ||
+    pathname.startsWith("/icon") ||
+    pathname.startsWith("/apple-icon") ||
     pathname === "/sw.js" ||
     pathname === "/notif.mp3" ||
     pathname === "/manifest.webmanifest"

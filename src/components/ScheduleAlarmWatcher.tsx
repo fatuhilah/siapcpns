@@ -19,6 +19,40 @@ export default function ScheduleAlarmWatcher() {
   const supabase = createClient();
   const [activeAlarm, setActiveAlarm] = useState<ScheduleEvent | null>(null);
 
+  // 1. Listener sinyal dari Service Worker (public/sw.js) saat push masuk
+  useEffect(() => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator))
+      return;
+
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "PLAY_ALARM_SOUND") {
+        playAlarmChime();
+
+        const payload = event.data?.payload;
+        if (payload?.title) {
+          const { dateStr, timeStr } = getTodayAndTime();
+          setActiveAlarm(
+            (prev) =>
+              prev ?? {
+                id: `push-${Date.now()}`,
+                judul: String(payload.title).replace(/^⏰\s*Waktunya:\s*/i, ""),
+                tanggal: dateStr,
+                jam: timeStr,
+                kategori: "materi",
+                selesai: false,
+              },
+          );
+        }
+      }
+    };
+
+    navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+    };
+  }, []);
+
+  // 2. Pengecekan jadwal langsung di dalam aplikasi setiap 20 detik
   useEffect(() => {
     let isMounted = true;
 
@@ -40,7 +74,6 @@ export default function ScheduleAlarmWatcher() {
       if (!data || !isMounted) return;
 
       for (const ev of data as ScheduleEvent[]) {
-        // Ambil format HH:MM (5 karakter pertama)
         const evTime = ev.jam.slice(0, 5);
         const firedKey = `cpns_alarm_fired_${ev.id}_${dateStr}_${evTime}`;
 
@@ -49,7 +82,6 @@ export default function ScheduleAlarmWatcher() {
           setActiveAlarm(ev);
           playAlarmChime();
 
-          // Tembakkan OS / Browser Notification jika sudah diizinkan
           if (
             typeof window !== "undefined" &&
             "Notification" in window &&
@@ -65,7 +97,7 @@ export default function ScheduleAlarmWatcher() {
     };
 
     checkSchedule();
-    const interval = setInterval(checkSchedule, 20000); // Cek tiap 20 detik
+    const interval = setInterval(checkSchedule, 20000);
     return () => {
       isMounted = false;
       clearInterval(interval);
@@ -75,7 +107,7 @@ export default function ScheduleAlarmWatcher() {
   if (!activeAlarm) return null;
 
   return (
-    <div className="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 bg-indigo-600 text-white rounded-2xl shadow-xl p-4 flex items-start justify-between gap-3 animate-bounce">
+    <div className="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 bg-[#6C5DD3] text-white rounded-2xl shadow-[0_14px_34px_-6px_rgba(108,93,211,0.6)] p-4 flex items-start justify-between gap-3 animate-bounce">
       <div className="flex items-start gap-3">
         <div className="p-2 rounded-xl bg-white/20 shrink-0">
           <BellRing className="w-5 h-5" />

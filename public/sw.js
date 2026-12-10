@@ -1,6 +1,6 @@
 self.addEventListener("push", function (event) {
   let data = {
-    title: "Alarm Belajar Persiapan CPNS",
+    title: "Alarm Belajar CPNS 2026",
     body: "Waktunya mulai sesi belajar sesuai jadwal!",
     url: "/jadwal",
   };
@@ -14,13 +14,26 @@ self.addEventListener("push", function (event) {
   }
 
   event.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      icon: "/favicon.ico",
-      badge: "/favicon.ico",
-      vibrate: [200, 100, 200],
-      data: { url: data.url || "/jadwal" },
-    }),
+    Promise.all([
+      self.registration.showNotification(data.title, {
+        body: data.body,
+        icon: "/favicon.ico",
+        badge: "/favicon.ico",
+        tag: "cpns-alarm-" + Date.now(),
+        renotify: true,
+        silent: false,
+        requireInteraction: true,
+        vibrate: [300, 150, 300, 150, 300],
+        data: { url: data.url || "/jadwal" },
+      }),
+      clients
+        .matchAll({ type: "window", includeUncontrolled: true })
+        .then((windowClients) => {
+          windowClients.forEach((client) => {
+            client.postMessage({ type: "PLAY_ALARM_SOUND", payload: data });
+          });
+        }),
+    ]),
   );
 });
 
@@ -33,7 +46,8 @@ self.addEventListener("notificationclick", function (event) {
       .matchAll({ type: "window", includeUncontrolled: true })
       .then((windowClients) => {
         for (const client of windowClients) {
-          if (client.url.includes(targetUrl) && "focus" in client) {
+          if ("focus" in client) {
+            client.postMessage({ type: "PLAY_ALARM_SOUND" });
             return client.focus();
           }
         }

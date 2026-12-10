@@ -116,7 +116,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     .toUpperCase();
 
   return (
-    <div className="min-h-screen bg-[#F4F5FC] dark:bg-[#0B0E1A] text-slate-800 dark:text-slate-100 flex transition-colors">
+    <div className="min-h-screen overflow-x-hidden bg-[#F4F5FC] dark:bg-[#0B0E1A] text-slate-800 dark:text-slate-100 flex transition-colors">
       {/* SIDEBAR DESKTOP — Edu-Center Vibrant Purple Gradient */}
       <aside className="hidden md:flex md:w-[264px] md:flex-col md:fixed md:inset-y-0 z-30 p-3.5">
         <div className="flex-1 flex flex-col justify-between rounded-[30px] bg-gradient-to-b from-[#7459D9] via-[#6554D1] to-[#503EC2] text-white shadow-[0_20px_50px_-12px_rgba(95,75,210,0.55)] px-4 py-6 overflow-hidden relative">
@@ -314,23 +314,28 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      {/* FLOATING BOTTOM NAV KHUSUS HP */}
-      <nav className="md:hidden fixed bottom-3 inset-x-3 bg-white/95 dark:bg-[#141829]/95 backdrop-blur-md rounded-2xl shadow-[0_12px_32px_rgba(108,93,211,0.22)] border border-indigo-100/60 dark:border-white/10 z-30 px-2 py-1.5 flex justify-around items-center">
+      {/* FLOATING BOTTOM NAV KHUSUS HP (6 Kolom Presisi Pas Layar) */}
+      <nav className="md:hidden fixed bottom-3 inset-x-2.5 bg-white/95 dark:bg-[#141829]/95 backdrop-blur-md rounded-2xl shadow-[0_12px_32px_rgba(108,93,211,0.22)] border border-indigo-100/60 dark:border-white/10 z-30 p-1.5 grid grid-cols-6 gap-1 items-center">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = pathname === item.href;
+          const mobileLabel =
+            item.href === "/tryout" ? "Tryout" : item.label.split(" ")[0];
+
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-[10px] font-bold transition-all ${
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-[9px] font-bold transition-all min-w-0 ${
                 active
-                  ? "bg-[#6C5DD3] text-white shadow-md shadow-[#6C5DD3]/30"
-                  : "text-slate-500 dark:text-slate-400"
+                  ? "bg-[#6C5DD3] text-white shadow-sm shadow-[#6C5DD3]/30"
+                  : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white"
               }`}
             >
-              <Icon className="w-4 h-4" />
-              <span>{item.label.split(" ")[0]}</span>
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="w-full text-center truncate leading-tight">
+                {mobileLabel}
+              </span>
             </Link>
           );
         })}

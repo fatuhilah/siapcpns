@@ -26,6 +26,25 @@ function getDateTimeInZone(now: Date, timeZone: string) {
   }
 }
 
+function getTzLabel(timeZone: string) {
+  const map: Record<string, string> = {
+    "Asia/Jakarta": "WIB",
+    "Asia/Pontianak": "WIB",
+    "Asia/Makassar": "WITA",
+    "Asia/Jayapura": "WIT",
+  };
+  if (map[timeZone]) return map[timeZone];
+  try {
+    const parts = new Intl.DateTimeFormat("id-ID", {
+      timeZone,
+      timeZoneName: "short",
+    }).formatToParts(new Date());
+    return parts.find((p) => p.type === "timeZoneName")?.value || "";
+  } catch {
+    return "";
+  }
+}
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const secret =
@@ -63,7 +82,8 @@ export async function GET(req: Request) {
     .from("schedule_events")
     .select("id, user_id, judul, tanggal, jam, kategori, timezone")
     .in("tanggal", candidateDates)
-    .eq("selesai", false);
+    .eq("selesai", false)
+    .eq("alarm_aktif", true);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -87,15 +107,18 @@ export async function GET(req: Request) {
 
     for (const sub of subs || []) {
       try {
+        const tzLabel = getTzLabel(ev.timezone || "Asia/Jakarta");
+
         await webpush.sendNotification(
           {
             endpoint: sub.endpoint,
             keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
           JSON.stringify({
-            title: `⏰ Waktunya: ${ev.judul}`,
-            body: `Agenda ${ev.kategori.toUpperCase()} pukul ${ev.jam.slice(0, 5)} dimulai sekarang!`,
+            title: `⏰ ${ev.judul}`,
+            body: `Sesi ${ev.kategori.toUpperCase()} jam ${ev.jam.slice(0, 5)} ${tzLabel} sudah dimulai. Ketuk untuk buka dashboard!`,
             url: "/jadwal",
+            kategori: ev.kategori,
           }),
         );
         sentCount++;

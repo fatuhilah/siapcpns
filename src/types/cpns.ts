@@ -30,6 +30,7 @@ export interface ScheduleEvent {
   jam: string;
   kategori: "materi" | "drill" | "tryout" | "istirahat";
   selesai: boolean;
+  alarm_aktif?: boolean;
 }
 
 export interface QuickNote {

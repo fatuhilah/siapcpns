@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { playAlarmChime, stopAlarmChime } from "@/lib/calendar-alarm";
 import { ScheduleEvent } from "@/types/cpns";
-import { BellRing, X } from "lucide-react";
+import { BellRing, ArrowRight, VolumeX, Clock } from "lucide-react";
 
 function getTodayAndTime() {
   const now = new Date();
@@ -15,11 +16,27 @@ function getTodayAndTime() {
   };
 }
 
+function getLocalTzLabel() {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const map: Record<string, string> = {
+    "Asia/Jakarta": "WIB",
+    "Asia/Pontianak": "WIB",
+    "Asia/Makassar": "WITA",
+    "Asia/Jayapura": "WIT",
+  };
+  if (map[tz]) return map[tz];
+  const parts = new Intl.DateTimeFormat("id-ID", {
+    timeZone: tz,
+    timeZoneName: "short",
+  }).formatToParts(new Date());
+  return parts.find((p) => p.type === "timeZoneName")?.value || "";
+}
+
 export default function ScheduleAlarmWatcher() {
   const supabase = createClient();
   const [activeAlarm, setActiveAlarm] = useState<ScheduleEvent | null>(null);
 
-  // 1. Listener sinyal dari Service Worker (public/sw.js) saat push masuk
+  // 1. Tangkap sinyal push dari Service Worker saat aplikasi terbuka
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator))
       return;
@@ -35,10 +52,10 @@ export default function ScheduleAlarmWatcher() {
             (prev) =>
               prev ?? {
                 id: `push-${Date.now()}`,
-                judul: String(payload.title).replace(/^⏰\s*Waktunya:\s*/i, ""),
+                judul: String(payload.title).replace(/^[^\w\s]+\s*/i, ""),
                 tanggal: dateStr,
                 jam: timeStr,
-                kategori: "materi",
+                kategori: payload.kategori || "materi",
                 selesai: false,
               },
           );
@@ -52,7 +69,7 @@ export default function ScheduleAlarmWatcher() {
     };
   }, []);
 
-  // 2. Pengecekan jadwal langsung di dalam aplikasi setiap 20 detik
+  // 2. Pengecekan jadwal otomatis tiap 20 detik
   useEffect(() => {
     let isMounted = true;
 
@@ -69,7 +86,8 @@ export default function ScheduleAlarmWatcher() {
         .select("id, judul, tanggal, jam, kategori, selesai")
         .eq("user_id", user.id)
         .eq("tanggal", dateStr)
-        .eq("selesai", false);
+        .eq("selesai", false)
+        .eq("alarm_aktif", true);
 
       if (!data || !isMounted) return;
 
@@ -81,16 +99,6 @@ export default function ScheduleAlarmWatcher() {
           localStorage.setItem(firedKey, "1");
           setActiveAlarm(ev);
           playAlarmChime();
-
-          if (
-            typeof window !== "undefined" &&
-            "Notification" in window &&
-            Notification.permission === "granted"
-          ) {
-            new Notification(`Waktunya: ${ev.judul}`, {
-              body: `Jadwal ${ev.kategori.toUpperCase()} pukul ${evTime} dimulai sekarang!`,
-            });
-          }
           break;
         }
       }
@@ -104,32 +112,69 @@ export default function ScheduleAlarmWatcher() {
     };
   }, [supabase]);
 
+  const handleDismiss = () => {
+    stopAlarmChime();
+    setActiveAlarm(null);
+  };
+
   if (!activeAlarm) return null;
 
   return (
-    <div className="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 bg-[#6C5DD3] text-white rounded-2xl shadow-[0_14px_34px_-6px_rgba(108,93,211,0.6)] p-4 flex items-start justify-between gap-3 animate-bounce">
-      <div className="flex items-start gap-3">
-        <div className="p-2 rounded-xl bg-white/20 shrink-0">
-          <BellRing className="w-5 h-5" />
+    <div className="fixed top-4 right-4 left-4 sm:left-auto sm:w-[390px] z-50 animate-in fade-in slide-in-from-top-4 duration-300">
+      <div className="relative overflow-hidden rounded-3xl bg-white/95 dark:bg-[#141829]/95 backdrop-blur-xl border border-indigo-200/80 dark:border-indigo-500/30 shadow-[0_20px_50px_-12px_rgba(108,93,211,0.45)] p-4">
+        {/* Garis aksen gradien di atas */}
+        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#7459D9] via-[#A78BFA] to-[#FBBF24]" />
+
+        <div className="flex items-start gap-3.5 mt-1">
+          {/* Ikon lonceng dengan efek pulse lembut */}
+          <div className="relative shrink-0">
+            <span className="absolute inset-0 rounded-2xl bg-[#6C5DD3]/30 animate-ping" />
+            <div className="relative w-11 h-11 rounded-2xl bg-gradient-to-br from-[#7459D9] to-[#503EC2] text-white flex items-center justify-center shadow-md shadow-[#6C5DD3]/30">
+              <BellRing className="w-5 h-5" />
+            </div>
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-indigo-100 dark:bg-indigo-500/20 text-[#6C5DD3] dark:text-indigo-300">
+                {activeAlarm.kategori}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400">
+                <Clock className="w-3 h-3" />
+                {activeAlarm.jam.slice(0, 5)} {getLocalTzLabel()}
+              </span>
+            </div>
+
+            <h4 className="text-sm font-extrabold text-slate-900 dark:text-white mt-1 leading-snug">
+              Waktunya: {activeAlarm.judul}
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Fokus sebentar sekarang, satu langkah lebih dekat ke NIP 2026.
+            </p>
+          </div>
         </div>
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-indigo-200">
-            Alarm Belajar ({activeAlarm.jam.slice(0, 5)})
-          </p>
-          <p className="text-sm font-bold mt-0.5">{activeAlarm.judul}</p>
+
+        {/* Tombol aksi */}
+        <div className="mt-4 pt-3 border-t border-slate-100 dark:border-white/10 flex items-center gap-2">
+          <Link
+            href="/jadwal"
+            onClick={handleDismiss}
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#6C5DD3] hover:bg-[#5B4BC4] text-white text-xs font-extrabold transition-colors"
+          >
+            <span>Mulai Sesi</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+
+          <button
+            type="button"
+            onClick={handleDismiss}
+            className="inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer"
+          >
+            <VolumeX className="w-3.5 h-3.5" />
+            <span>Matikan</span>
+          </button>
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => {
-          stopAlarmChime();
-          setActiveAlarm(null);
-        }}
-        className="p-1 rounded-lg hover:bg-white/20 cursor-pointer"
-        title="Matikan alarm"
-      >
-        <X className="w-4 h-4" />
-      </button>
     </div>
   );
 }

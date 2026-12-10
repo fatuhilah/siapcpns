@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { getGoogleCalendarUrl, playAlarmChime } from "@/lib/calendar-alarm";
 import { ScheduleEvent } from "@/types/cpns";
 import {
+  AlertCircle,
   Bell,
+  BellOff,
   BellRing,
   CalendarDays,
   CheckCircle2,
@@ -15,9 +17,16 @@ import {
   ExternalLink,
   Plus,
   Trash2,
+  X,
 } from "lucide-react";
 
 type KategoriJadwal = ScheduleEvent["kategori"];
+
+type ToastState = {
+  type: "success" | "error";
+  title: string;
+  text: string;
+};
 
 const KATEGORI_STYLE: Record<
   KategoriJadwal,
@@ -82,6 +91,7 @@ function toDateStr(d: Date) {
 
 export default function JadwalPage() {
   const supabase = createClient();
+  const toastTimerRef = useRef<number | null>(null);
 
   const [todayStr, setTodayStr] = useState("");
   const [viewDate, setViewDate] = useState<Date | null>(null);
@@ -92,6 +102,7 @@ export default function JadwalPage() {
   const [events, setEvents] = useState<ScheduleEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterKat, setFilterKat] = useState<KategoriJadwal | "semua">("semua");
+  const [toast, setToast] = useState<ToastState | null>(null);
 
   const [form, setForm] = useState({
     judul: "",
@@ -100,6 +111,83 @@ export default function JadwalPage() {
     kategori: "materi" as KategoriJadwal,
   });
   const [saving, setSaving] = useState(false);
+
+  const showToast = useCallback(
+    (type: "success" | "error", title: string, text: string) => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setToast({ type, title, text });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+      }, 4500);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const syncPushSubscription = useCallback(
+    async (silent = true) => {
+      if (
+        typeof window === "undefined" ||
+        !("Notification" in window) ||
+        Notification.permission !== "granted" ||
+        !("serviceWorker" in navigator) ||
+        !("PushManager" in window)
+      ) {
+        return false;
+      }
+
+      const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      if (!vapidKey) {
+        if (!silent) {
+          showToast(
+            "error",
+            "Konfigurasi Belum Lengkap",
+            "NEXT_PUBLIC_VAPID_PUBLIC_KEY belum terbaca di build Vercel.",
+          );
+        }
+        return false;
+      }
+
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidKey),
+        });
+      }
+
+      const res = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sub.toJSON()),
+      });
+
+      if (!res.ok) {
+        if (!silent) {
+          const errData = await res.json().catch(() => ({}));
+          showToast(
+            "error",
+            `Gagal Terhubung (${res.status})`,
+            errData.error || "Gagal menyimpan token notifikasi ke server.",
+          );
+        }
+        return false;
+      }
+
+      return true;
+    },
+    [showToast],
+  );
 
   useEffect(() => {
     const now = new Date();
@@ -126,24 +214,27 @@ export default function JadwalPage() {
 
       const { data } = await supabase
         .from("schedule_events")
-        .select("id, judul, tanggal, jam, kategori, selesai")
+        .select("id, judul, tanggal, jam, kategori, selesai, alarm_aktif")
         .eq("user_id", user.id)
         .order("tanggal", { ascending: true })
         .order("jam", { ascending: true });
 
       setEvents((data as ScheduleEvent[]) || []);
       setLoading(false);
+
+      // Auto-sync perangkat di latar belakang jika izin sudah granted
+      syncPushSubscription(true).catch(() => {});
     };
 
     loadEvents();
-  }, [supabase]);
+  }, [supabase, syncPushSubscription]);
 
   const handleEnableNotif = async () => {
-    playAlarmChime();
-
     if (typeof window === "undefined" || !("Notification" in window)) {
-      alert(
-        "Browser tidak mendukung Notifikasi. Jika pakai iPhone, klik Share → Add to Home Screen dulu.",
+      showToast(
+        "error",
+        "Browser Tidak Mendukung",
+        "Di iPhone, gunakan Share → Add to Home Screen terlebih dahulu.",
       );
       return;
     }
@@ -152,58 +243,127 @@ export default function JadwalPage() {
     setNotifPerm(perm);
 
     if (perm !== "granted") {
-      alert(
-        "Izin notifikasi ditolak. Aktifkan dulu di pengaturan situs browser.",
+      showToast(
+        "error",
+        "Izin Notifikasi Ditolak",
+        "Aktifkan izin notifikasi di pengaturan situs browser agar alarm bisa masuk.",
       );
       return;
     }
 
     try {
-      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-        alert("Perangkat ini tidak mendukung Service Worker / PushManager.");
-        return;
-      }
+      const ok = await syncPushSubscription(false);
+      if (!ok) return;
 
-      const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-      if (!vapidKey) {
-        alert("NEXT_PUBLIC_VAPID_PUBLIC_KEY belum terbaca di build Vercel.");
-        return;
-      }
+      playAlarmChime();
 
-      const reg = await navigator.serviceWorker.register("/sw.js");
-      await navigator.serviceWorker.ready;
-
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidKey),
-        });
-      }
-
-      const res = await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(sub.toJSON()),
+      const reg = await navigator.serviceWorker.ready;
+      await reg.showNotification("Alarm Belajar CPNS Aktif!", {
+        body: "Pengingat jadwal akan tetap masuk meskipun aplikasi ditutup.",
+        icon: "/app-icon.png",
+        badge: "/app-icon.png",
       });
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        alert(
-          `Gagal simpan ke server (${res.status}): ${errData.error || "Unknown error"}`,
+      showToast(
+        "success",
+        "Perangkat Terdaftar",
+        "Notifikasi HP aktif! Alarm jadwal yang ON akan otomatis masuk ke perangkat ini.",
+      );
+    } catch (err) {
+      showToast(
+        "error",
+        "Gagal Mengaktifkan Alarm",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  };
+
+  const toggleAlarm = async (ev: ScheduleEvent) => {
+    const isCurrentlyOn = ev.alarm_aktif !== false && notifPerm === "granted";
+
+    // Matikan alarm untuk jadwal ini
+    if (isCurrentlyOn) {
+      setEvents((prev) =>
+        prev.map((i) => (i.id === ev.id ? { ...i, alarm_aktif: false } : i)),
+      );
+      await supabase
+        .from("schedule_events")
+        .update({ alarm_aktif: false })
+        .eq("id", ev.id);
+
+      showToast(
+        "success",
+        "Alarm Dimatikan",
+        `Pengingat untuk "${ev.judul}" tidak akan dibunyikan.`,
+      );
+      return;
+    }
+
+    // Nyalakan alarm (sekaligus minta izin & daftarkan perangkat jika belum)
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      showToast(
+        "error",
+        "Browser Tidak Mendukung",
+        "Di iPhone, gunakan Share → Add to Home Screen terlebih dahulu.",
+      );
+      return;
+    }
+
+    let perm = Notification.permission;
+    const wasGranted = perm === "granted";
+
+    if (!wasGranted) {
+      perm = await Notification.requestPermission();
+      setNotifPerm(perm);
+      if (perm !== "granted") {
+        showToast(
+          "error",
+          "Izin Notifikasi Ditolak",
+          "Aktifkan izin notifikasi di pengaturan situs browser untuk menyalakan alarm.",
         );
         return;
       }
+    }
 
-      // Gunakan reg.showNotification agar kompatibel dengan Chrome Android
-      await reg.showNotification("Push Notification HP Aktif!", {
-        body: "Pengingat jadwal belajar akan tetap masuk meskipun aplikasi ditutup.",
-        icon: "/app-icon.png",
-      });
+    try {
+      const ok = await syncPushSubscription(false);
+      if (!ok) return;
 
-      alert("Berhasil! Perangkat HP ini sudah terdaftar di server.");
+      setEvents((prev) =>
+        prev.map((i) => (i.id === ev.id ? { ...i, alarm_aktif: true } : i)),
+      );
+      await supabase
+        .from("schedule_events")
+        .update({ alarm_aktif: true })
+        .eq("id", ev.id);
+
+      playAlarmChime();
+
+      if (!wasGranted) {
+        const reg = await navigator.serviceWorker.ready;
+        await reg.showNotification("Perangkat Terdaftar & Alarm Aktif!", {
+          body: `Pengingat "${ev.judul}" pukul ${ev.jam.slice(0, 5)} sudah siap.`,
+          icon: "/app-icon.png",
+          badge: "/app-icon.png",
+        });
+        showToast(
+          "success",
+          "Perangkat Terdaftar & Alarm ON",
+          `HP berhasil terhubung. "${ev.judul}" akan berbunyi pukul ${ev.jam.slice(0, 5)}.`,
+        );
+      } else {
+        showToast(
+          "success",
+          "Alarm Diaktifkan",
+          `"${ev.judul}" akan mengingatkanmu pukul ${ev.jam.slice(0, 5)}.`,
+        );
+      }
     } catch (err) {
-      alert(`Error push: ${err instanceof Error ? err.message : String(err)}`);
+      showToast(
+        "error",
+        "Gagal Mengaktifkan Alarm",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   };
 
@@ -220,7 +380,7 @@ export default function JadwalPage() {
     const userTz =
       Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Jakarta";
 
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("schedule_events")
       .insert({
         user_id: userId,
@@ -228,11 +388,18 @@ export default function JadwalPage() {
         tanggal: form.tanggal,
         jam: form.jam,
         kategori: form.kategori,
-        timezone: userTz, // Otomatis terisi Asia/Jakarta, Asia/Makassar, Asia/Jayapura, dst.
+        timezone: userTz,
         selesai: false,
+        alarm_aktif: true,
       })
-      .select("id, judul, tanggal, jam, kategori, selesai")
+      .select("id, judul, tanggal, jam, kategori, selesai, alarm_aktif")
       .single();
+
+    if (error) {
+      showToast("error", "Gagal Menyimpan Jadwal", error.message);
+      setSaving(false);
+      return;
+    }
 
     if (data) {
       setEvents((prev) =>
@@ -242,6 +409,21 @@ export default function JadwalPage() {
       );
       setSelectedDate(form.tanggal);
       setForm((prev) => ({ ...prev, judul: "" }));
+
+      if (notifPerm === "granted") {
+        syncPushSubscription(true).catch(() => {});
+        showToast(
+          "success",
+          "Jadwal & Alarm Tersimpan",
+          `Pengingat otomatis siap berbunyi pukul ${form.jam}.`,
+        );
+      } else {
+        showToast(
+          "success",
+          "Jadwal Tersimpan",
+          "Klik tombol Alarm OFF pada agenda untuk menyalakan notifikasi ke HP.",
+        );
+      }
     }
     setSaving(false);
   };
@@ -260,6 +442,11 @@ export default function JadwalPage() {
   const deleteEvent = async (id: string) => {
     setEvents((prev) => prev.filter((i) => i.id !== id));
     await supabase.from("schedule_events").delete().eq("id", id);
+    showToast(
+      "success",
+      "Jadwal Dihapus",
+      "Agenda telah dihapus dari kalender.",
+    );
   };
 
   const calendarDays = useMemo(() => {
@@ -333,8 +520,8 @@ export default function JadwalPage() {
             Jadwal & Kalender Belajar
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Atur blok waktu belajar harian & nyalakan alarm pengingat otomatis
-            ke perangkatmu.
+            Atur blok waktu belajar harian & kelola alarm pengingat langsung di
+            tiap agenda.
           </p>
         </div>
 
@@ -381,27 +568,6 @@ export default function JadwalPage() {
             className="px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#141829] text-[#6C5DD3] dark:text-indigo-300 text-xs font-bold shadow-xs hover:bg-indigo-50 cursor-pointer"
           >
             Hari Ini
-          </button>
-
-          <button
-            type="button"
-            onClick={handleEnableNotif}
-            className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
-              notifPerm === "granted"
-                ? "bg-emerald-500 text-white shadow-[0_8px_20px_-4px_rgba(16,185,129,0.45)]"
-                : "bg-[#6C5DD3] hover:bg-[#5a4bbf] text-white shadow-[0_8px_20px_-4px_rgba(108,93,211,0.45)]"
-            }`}
-          >
-            {notifPerm === "granted" ? (
-              <BellRing className="w-3.5 h-3.5" />
-            ) : (
-              <Bell className="w-3.5 h-3.5" />
-            )}
-            <span>
-              {notifPerm === "granted"
-                ? "Alarm Aktif (Tes Suara)"
-                : "Aktifkan Alarm"}
-            </span>
           </button>
         </div>
       </div>
@@ -517,6 +683,18 @@ export default function JadwalPage() {
               </select>
             </div>
 
+            {/* Banner cepat jika izin notifikasi HP belum dinyalakan */}
+            {notifPerm !== "granted" && (
+              <button
+                type="button"
+                onClick={handleEnableNotif}
+                className="w-full p-2.5 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-bold flex items-center gap-2 text-left hover:bg-amber-100/70 dark:hover:bg-amber-500/20 transition-colors cursor-pointer"
+              >
+                <Bell className="w-3.5 h-3.5 shrink-0" />
+                <span>Notifikasi HP belum aktif. Ketuk untuk nyalakan.</span>
+              </button>
+            )}
+
             <button
               type="submit"
               disabled={saving || loading}
@@ -579,7 +757,7 @@ export default function JadwalPage() {
                             KATEGORI_STYLE[ev.kategori].pill
                           } ${ev.selesai ? "opacity-50 line-through" : ""}`}
                         >
-                          {ev.jam} {ev.judul}
+                          {ev.jam.slice(0, 5)} {ev.judul}
                         </div>
                       ))}
                       {dayEvs.length > 2 && (
@@ -626,63 +804,148 @@ export default function JadwalPage() {
               </div>
             ) : (
               <div className="space-y-3">
-                {selectedDayEvents.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl ${
-                      KATEGORI_STYLE[ev.kategori].pill
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleSelesai(ev)}
-                      className="flex items-center gap-3 text-left min-w-0 flex-1 cursor-pointer"
+                {selectedDayEvents.map((ev) => {
+                  const isAlarmOn =
+                    ev.alarm_aktif !== false && notifPerm === "granted";
+
+                  return (
+                    <div
+                      key={ev.id}
+                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl ${
+                        KATEGORI_STYLE[ev.kategori].pill
+                      }`}
                     >
-                      {ev.selesai ? (
-                        <CheckCircle2 className="w-5 h-5 shrink-0" />
-                      ) : (
-                        <Circle className="w-5 h-5 shrink-0" />
-                      )}
-                      <div className="min-w-0">
-                        <p
-                          className={`text-xs font-extrabold truncate ${ev.selesai ? "line-through opacity-60" : ""}`}
-                        >
-                          {ev.judul}
-                        </p>
-                        <p className="text-[11px] font-semibold opacity-80 mt-0.5">
-                          Pukul {ev.jam} • {KATEGORI_STYLE[ev.kategori].label}
-                        </p>
-                      </div>
-                    </button>
-
-                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                      <a
-                        href={getGoogleCalendarUrl(ev)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white/70 dark:bg-black/25 hover:bg-white inline-flex items-center gap-1 transition-colors"
-                        title="Simpan ke Google Calendar"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        <span>GCal</span>
-                      </a>
-
                       <button
                         type="button"
-                        onClick={() => deleteEvent(ev.id)}
-                        className="p-1.5 rounded-xl bg-white/70 dark:bg-black/25 hover:bg-rose-500 hover:text-white transition-colors cursor-pointer"
-                        title="Hapus jadwal"
+                        onClick={() => toggleSelesai(ev)}
+                        className="flex items-center gap-3 text-left min-w-0 flex-1 cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        {ev.selesai ? (
+                          <CheckCircle2 className="w-5 h-5 shrink-0" />
+                        ) : (
+                          <Circle className="w-5 h-5 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <p
+                            className={`text-xs font-extrabold truncate ${ev.selesai ? "line-through opacity-60" : ""}`}
+                          >
+                            {ev.judul}
+                          </p>
+                          <p className="text-[11px] font-semibold opacity-80 mt-0.5">
+                            Pukul {ev.jam.slice(0, 5)} •{" "}
+                            {KATEGORI_STYLE[ev.kategori].label}
+                          </p>
+                        </div>
                       </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                        {/* Toggle Alarm ON / OFF */}
+                        <button
+                          type="button"
+                          onClick={() => toggleAlarm(ev)}
+                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
+                            isAlarmOn
+                              ? "bg-emerald-500 text-white hover:bg-emerald-600 shadow-xs"
+                              : "bg-white/75 dark:bg-black/25 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-black/40"
+                          }`}
+                          title={
+                            isAlarmOn
+                              ? "Matikan alarm jadwal ini"
+                              : "Nyalakan alarm jadwal ini"
+                          }
+                        >
+                          {isAlarmOn ? (
+                            <BellRing className="w-3 h-3" />
+                          ) : (
+                            <BellOff className="w-3 h-3" />
+                          )}
+                          <span>{isAlarmOn ? "Alarm ON" : "Alarm OFF"}</span>
+                        </button>
+
+                        <a
+                          href={getGoogleCalendarUrl(ev)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white/75 dark:bg-black/25 hover:bg-white inline-flex items-center gap-1 transition-colors"
+                          title="Simpan ke Google Calendar"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>GCal</span>
+                        </a>
+
+                        <button
+                          type="button"
+                          onClick={() => deleteEvent(ev.id)}
+                          className="p-1.5 rounded-xl bg-white/75 dark:bg-black/25 hover:bg-rose-500 hover:text-white transition-colors cursor-pointer"
+                          title="Hapus jadwal"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {/* Floating Toast Card */}
+      {toast && (
+        <div className="fixed bottom-24 md:bottom-6 right-4 left-4 sm:left-auto sm:w-96 z-50 animate-in fade-in slide-in-from-bottom-3 duration-200">
+          <div
+            className={`relative overflow-hidden rounded-3xl bg-white/95 dark:bg-[#141829]/95 backdrop-blur-xl border shadow-[0_20px_50px_-12px_rgba(15,23,42,0.28)] p-3.5 ${
+              toast.type === "success"
+                ? "border-emerald-200/80 dark:border-emerald-500/30"
+                : "border-rose-200/80 dark:border-rose-500/30"
+            }`}
+          >
+            {/* Aksen garis gradien tipis di atas */}
+            <div
+              className={`absolute inset-x-0 top-0 h-1 ${
+                toast.type === "success"
+                  ? "bg-gradient-to-r from-emerald-400 via-[#6C5DD3] to-indigo-400"
+                  : "bg-gradient-to-r from-rose-500 via-orange-400 to-rose-500"
+              }`}
+            />
+
+            <div className="flex items-start gap-3 mt-0.5">
+              <div
+                className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 ${
+                  toast.type === "success"
+                    ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                    : "bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                }`}
+              >
+                {toast.type === "success" ? (
+                  <CheckCircle2 className="w-4.5 h-4.5" />
+                ) : (
+                  <AlertCircle className="w-4.5 h-4.5" />
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-extrabold text-slate-900 dark:text-white leading-tight">
+                  {toast.title}
+                </p>
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                  {toast.text}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
+                aria-label="Tutup notifikasi"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

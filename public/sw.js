@@ -1,8 +1,9 @@
 self.addEventListener("push", function (event) {
   let data = {
-    title: "Alarm Belajar CPNS 2026",
-    body: "Waktunya mulai sesi belajar sesuai jadwal!",
+    title: "Waktunya Belajar CPNS 2026",
+    body: "Jadwal belajarmu sudah masuk. Yuk mulai sesi fokus sekarang!",
     url: "/jadwal",
+    kategori: "materi",
   };
 
   if (event.data) {
@@ -17,13 +18,17 @@ self.addEventListener("push", function (event) {
     Promise.all([
       self.registration.showNotification(data.title, {
         body: data.body,
-        icon: "/favicon.ico",
-        badge: "/favicon.ico",
+        icon: "/app-icon.png",
+        badge: "/app-icon.png",
         tag: "cpns-alarm-" + Date.now(),
         renotify: true,
         silent: false,
         requireInteraction: true,
-        vibrate: [300, 150, 300, 150, 300],
+        vibrate: [200, 100, 200, 100, 300],
+        actions: [
+          { action: "open", title: "Mulai Belajar" },
+          { action: "dismiss", title: "Nanti" },
+        ],
         data: { url: data.url || "/jadwal" },
       }),
       clients
@@ -39,6 +44,9 @@ self.addEventListener("push", function (event) {
 
 self.addEventListener("notificationclick", function (event) {
   event.notification.close();
+
+  if (event.action === "dismiss") return;
+
   const targetUrl = event.notification.data?.url || "/jadwal";
 
   event.waitUntil(
@@ -47,7 +55,7 @@ self.addEventListener("notificationclick", function (event) {
       .then((windowClients) => {
         for (const client of windowClients) {
           if ("focus" in client) {
-            client.postMessage({ type: "PLAY_ALARM_SOUND" });
+            client.navigate?.(targetUrl);
             return client.focus();
           }
         }

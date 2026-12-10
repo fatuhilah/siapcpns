@@ -193,9 +193,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             {/* Ilustrasi Motivasi ala Edu-Center */}
             <div className="rounded-2xl bg-white/10 backdrop-blur-xs p-3.5 border border-white/15 relative overflow-hidden">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-400/90 text-slate-950 flex items-center justify-center shrink-0 shadow-sm">
-                  <Sparkles className="w-4 h-4" />
-                </div>
+                <img
+                  src="/app-icon.png"
+                  alt="Logo CPNS"
+                  className="w-10 h-10 rounded-xl object-cover shadow-sm shrink-0"
+                />
                 <div>
                   <p className="text-xs font-bold text-white leading-tight">
                     Target NIP 2026

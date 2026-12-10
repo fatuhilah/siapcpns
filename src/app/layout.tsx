@@ -17,13 +17,18 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Dashboard Monitoring Belajar SKD & SKB",
+  title: "Dashboard Persiapan SKD & SKB CPNS",
   description:
     "Dashboard monitoring persiapan CPNS 2026 berbasis Kepmenpan RB No. 674/2026",
+  icons: {
+    icon: "/app-icon.png",
+    shortcut: "/app-icon.png",
+    apple: "/app-icon.png",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Dashboard Monitoring Belajar SKD & SKB",
+    title: "CPNS 2026",
   },
 };
 

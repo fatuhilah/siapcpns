@@ -143,7 +143,7 @@ export default function JadwalPage() {
 
     if (typeof window === "undefined" || !("Notification" in window)) {
       alert(
-        "Perangkat tidak mendukung Web Notification. Jika pakai iPhone, klik Share → Add to Home Screen dulu.",
+        "Browser tidak mendukung Notifikasi. Jika pakai iPhone, klik Share → Add to Home Screen dulu.",
       );
       return;
     }
@@ -151,36 +151,59 @@ export default function JadwalPage() {
     const perm = await Notification.requestPermission();
     setNotifPerm(perm);
 
-    if (perm !== "granted") return;
+    if (perm !== "granted") {
+      alert(
+        "Izin notifikasi ditolak. Aktifkan dulu di pengaturan situs browser.",
+      );
+      return;
+    }
 
     try {
-      if ("serviceWorker" in navigator && "PushManager" in window) {
-        const reg = await navigator.serviceWorker.register("/sw.js");
-        await navigator.serviceWorker.ready;
-
-        const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-        if (vapidKey) {
-          let sub = await reg.pushManager.getSubscription();
-          if (!sub) {
-            sub = await reg.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: urlBase64ToUint8Array(vapidKey),
-            });
-          }
-
-          await fetch("/api/push/subscribe", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(sub.toJSON()),
-          });
-        }
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+        alert("Perangkat ini tidak mendukung Service Worker / PushManager.");
+        return;
       }
 
-      new Notification("Push Notification HP Aktif!", {
-        body: "Pengingat jadwal belajar akan tetap masuk meskipun browser ditutup.",
+      const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      if (!vapidKey) {
+        alert("NEXT_PUBLIC_VAPID_PUBLIC_KEY belum terbaca di build Vercel.");
+        return;
+      }
+
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidKey),
+        });
+      }
+
+      const res = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sub.toJSON()),
       });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        alert(
+          `Gagal simpan ke server (${res.status}): ${errData.error || "Unknown error"}`,
+        );
+        return;
+      }
+
+      // Gunakan reg.showNotification agar kompatibel dengan Chrome Android
+      await reg.showNotification("Push Notification HP Aktif!", {
+        body: "Pengingat jadwal belajar akan tetap masuk meskipun aplikasi ditutup.",
+        icon: "/app-icon.png",
+      });
+
+      alert("Berhasil! Perangkat HP ini sudah terdaftar di server.");
     } catch (err) {
-      console.error("Gagal mendaftarkan push notification:", err);
+      alert(`Error push: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 

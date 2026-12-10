@@ -258,7 +258,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </form>
             </div>
 
-            {/* Kanan: Quick Icons + ThemeToggle + Profil */}
             <div className="flex items-center gap-2 sm:gap-3">
               <ThemeToggle />
 
